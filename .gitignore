@@ -275,4 +275,4 @@ Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/**
 /Engine/Source/ThirdParty/Facebook/IOS/**/*.json
 
 # Ignore project binaries
-/ActionRoguelike/Binaries/*
+Binaries/*
