@@ -4,9 +4,12 @@
 #include "RogueExplosiveBarrel.h"
 
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "ActionRoguelike/Projectiles/RogueProjectileMagic.h"
 #include "Components/AudioComponent.h"
 #include "Engine/DamageEvents.h"
-
+#include "Kismet/GameplayStatics.h"
+#include "PhysicsEngine/RadialForceComponent.h"
 
 
 // Sets default values
@@ -17,23 +20,51 @@ ARogueExplosiveBarrel::ARogueExplosiveBarrel()
 
 	BarrelMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComp"));
 
+	RadialForceComponent = CreateDefaultSubobject<URadialForceComponent>(TEXT("RadialForceComp"));
+	RadialForceComponent->SetupAttachment(BarrelMeshComponent);
+
 	LoopedNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("LoopedNiagaraComp"));
 	LoopedNiagaraComponent->SetupAttachment(BarrelMeshComponent);
 
 	LoopedAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("LoopedAudioComp"));
 	LoopedAudioComponent->SetupAttachment(BarrelMeshComponent);
-	BarrelMeshComponent.S
 
 }
 
-void ARogueExplosiveBarrel::onReceivedDamage(float DamageAmount, FDamageEvent const& DamageEvent,
-	AController* EventInstigator, AActor* DamageCauser)
+void ARogueExplosiveBarrel::PostInitializeComponents()
 {
-	BarrelMeshComponent->ReceiveComponentDamage(20.0f, DamageEvent, GetInstigatorController(), DamageCauser);
+	Super::PostInitializeComponents();
+	BarrelMeshComponent->OnComponentHit.AddDynamic(this, &ARogueExplosiveBarrel::OnReceivedDamage);
+
 }
 
-void ARogueExplosiveBarrel::OnExplosion(float Delay)
+void ARogueExplosiveBarrel::OnReceivedDamage(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
+	if (OtherActor->IsA(ARogueProjectileMagic::StaticClass()))
+	{
+		FTimerHandle ExplosionTimeHandle;
+		const float ExplosionDelayTime = 3.0f;
+		FVector HitFromDirection = GetActorRotation().Vector();
+		FPointDamageEvent PointDamageEvent(20.0f, Hit, HitFromDirection, DmgTypeClass);
+		float DamagedReceived = ARogueExplosiveBarrel::TakeDamage(20.0f, PointDamageEvent, GetInstigatorController(), OtherActor);
+		if (DamagedReceived)
+		{
+			LoopedNiagaraComponent->Activate();
+			LoopedAudioComponent->Activate();
+			GetWorldTimerManager().SetTimer(ExplosionTimeHandle, this, &ARogueExplosiveBarrel::OnExplosion, ExplosionDelayTime);
+		}
+	}
+
+}
+
+void ARogueExplosiveBarrel::OnExplosion()
+{
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ExplosionEffect, GetActorLocation());
+	UGameplayStatics::PlaySoundAtLocation(this, ExplosionSound, GetActorLocation(), FRotator::ZeroRotator);
+	RadialForceComponent->Activate();
+	RadialForceComponent->FireImpulse();
+	Destroy();
 }
 
 // Called when the game starts or when spawned
@@ -42,6 +73,8 @@ void ARogueExplosiveBarrel::BeginPlay()
 	Super::BeginPlay();
 
 }
+
+
 
 // Called every frame
 void ARogueExplosiveBarrel::Tick(float DeltaTime)
